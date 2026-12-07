@@ -10,29 +10,36 @@ let tab='sos',expired=false,ac=null,osc=null,si=null;
 const tabs=[['sos','🆘 SOS'],['con','👥 Contacts'],['out','🧰 Outils'],['inf','ℹ️ À savoir']];
 function render(){$.replaceChildren(h('div',{class:'wrap'},h('nav',{},tabs.map(([k,l])=>h('button',{class:k===tab?'on':'',onclick:()=>{tab=k;expired=false;render()}},l))),V[tab]()))}
 // Envoi : l'appli prépare les messages, l'utilisateur touche pour envoyer
+const getPos=o=>new Promise((r,j)=>{if(!navigator.geolocation)return j({code:0});navigator.geolocation.getCurrentPosition(r,j,o)});
+async function locate(){
+  try{return{pos:await getPos({enableHighAccuracy:true,timeout:8000,maximumAge:60000})}}
+  catch(e){if(e.code===1)return{err:1};
+    try{return{pos:await getPos({enableHighAccuracy:false,timeout:12000,maximumAge:300000})}}catch(e2){return{err:e2.code||2}}}
+}
+const LERR={0:'Ce navigateur ne gère pas la localisation.',1:'Localisation refusée : autorise la position pour ce site (cadenas ou ⋮ > Paramètres du site > Position), puis réessaie.',2:'Position indisponible : active le GPS et la localisation du téléphone.',3:'Délai dépassé : active le GPS ou sors à l\'extérieur, puis réessaie.'};
 async function alerte(out,text,loc){
   if(!st.c.length){out.replaceChildren(h('p',{class:'msg'},'Ajoutez d\'abord un contact de confiance (onglet Contacts).'));return}
   out.replaceChildren(h('p',{},loc?'📍 Recherche de votre position…':'Préparation…'));
   navigator.vibrate&&navigator.vibrate(200);
-  let pos=null;
-  if(loc)try{pos=await new Promise((r,j)=>navigator.geolocation.getCurrentPosition(r,j,{enableHighAccuracy:true,timeout:8000,maximumAge:30000}))}catch(e){}
+  let pos=null,err=0;
+  if(loc){const r=await locate();pos=r.pos||null;err=r.err||0}
   const m=text+(loc?(pos?'\n📍 https://maps.google.com/?q='+pos.coords.latitude.toFixed(5)+','+pos.coords.longitude.toFixed(5):'\n(Position indisponible)'):'');
-  out.replaceChildren(h('p',{class:'msg'},loc?(pos?'Position obtenue. Touchez pour envoyer :':'Position introuvable. Envoyez quand même :'):'Touchez pour envoyer :'),
-    st.c.map(c=>h('div',{class:'row'},c.name,h('span',{},
+  out.replaceChildren(h('p',{class:'msg'},loc?(pos?'Position obtenue. Touchez pour envoyer :':(LERR[err]||LERR[2])+' Vous pouvez quand même envoyer :'):'Touchez pour envoyer :'),
+    ...st.c.map(c=>h('div',{class:'row'},c.name,h('span',{},
       h('a',{class:'btn',target:'_blank',rel:'noopener noreferrer',href:'https://wa.me/'+ph(c.phone)+'?text='+encodeURIComponent(m)},'WhatsApp'),
       h('a',{class:'btn y',href:'sms:+'+ph(c.phone)+'?body='+encodeURIComponent(m)},'SMS'),
       h('a',{class:'btn s',href:'tel:+'+ph(c.phone)},'Appeler')))));
 }
 const V={};
 V.sos=()=>{
-  const out=h('div',{});let t=null;
+  const out=h('div',{});let t=null;const lt=h('p',{class:'msg'});const tl=h('button',{class:'btn y',onclick:async()=>{lt.textContent='Recherche de la position…';const r=await locate();lt.textContent=r.pos?'✅ Localisation OK, SOS prêt.':'⚠ '+(LERR[r.err]||LERR[2])}},'📍 Tester la localisation');
   const b=h('button',{class:'sos','aria-label':'Bouton SOS : maintenir 2 secondes'},'SOS',h('small',{},'Maintenir 2 secondes'));
   const stop=()=>{clearTimeout(t);b.classList.remove('on')};
   b.addEventListener('pointerdown',()=>{b.classList.add('on');t=setTimeout(()=>{b.classList.remove('on');alerte(out,st.msg,true)},2000)});
   ['pointerup','pointerleave','pointercancel'].forEach(e=>b.addEventListener(e,stop));
   b.addEventListener('contextmenu',e=>e.preventDefault());
   return h('div',{},expired?h('div',{class:'card'},h('h2',{},'⏰ Minuteur terminé'),h('p',{},'Tu n\'as pas confirmé ton arrivée. Si tout va bien, ignore ; sinon maintiens SOS.')):'',b,out,
-    h('div',{class:'card'},h('small',{},'En danger immédiat, appelle d\'abord les secours (onglet Outils). L\'appli ne remplace pas les services d\'urgence.')));
+    h('div',{class:'card'},tl,lt,h('small',{},'En danger immédiat, appelle d\'abord les secours (onglet Outils). L\'appli ne remplace pas les services d\'urgence.')));
 };
 V.con=()=>{
   const n=h('input',{placeholder:'Nom',maxlength:40}),p=h('input',{placeholder:'Téléphone',inputmode:'tel'}),m=h('textarea',{maxlength:200},st.msg),e=h('p',{class:'msg'});
